@@ -1,207 +1,225 @@
-import tkinter as tk
-from tkinter import ttk
+from datetime import datetime
 import math
+import os
+import tkinter as tk
 
-THEME_BG = "#1e1e24"       
-THEME_TEXT = "#f4f4f9"     
-ACCENT_COLOR = "#ff9f1c"   
-SCREEN_BG = "#0f0f11"      
-BUTTON_BG = "#2a2a35"      
+HISTORY_FILE = "calculator_history.txt"
 
-MATH_MAPPING = {
-    "sin": "math.sin(", "cos": "math.cos(", "tan": "math.tan(",
-    "π": "math.pi",     "e": "math.e",          "√": "math.sqrt(",
-    "x²": "**2",        "^": "**",              "log": "math.log10(",
-    "×": "*",           "÷": "/"
-}
+app = tk.Tk()
+app.title("Scientific Calculator")
+app.geometry("650x420")
+app.configure(bg="#1e1e24")
 
 current_expression = ""
 
-def append_to_expression(value):
-    global current_expression
-    resolved_value = MATH_MAPPING.get(value, str(value))
-    
-    if current_expression == "" and resolved_value in ["*", "/", "**", "**2"]:
-        current_expression = "0"
-        
-    current_expression += resolved_value
-    display_variable.set(current_expression)
+def load_history():
+    """Loads saved history from local storage when the app starts."""
+    if os.path.exists(HISTORY_FILE):
+        with open(HISTORY_FILE, "r") as file:
+            lines = file.readlines()
+            for line in reversed(lines):
+                history_box.insert(tk.END, line.strip())
 
-def evaluate_expression():
+def save_to_local_storage(entry):
+    """Appends a new calculation entry to the local text file."""
+    with open(HISTORY_FILE, "a") as file:
+        file.write(entry + "\n")
+
+def press_key(value):
+    """Appends the clicked button text to our expression."""
+    global current_expression
+    current_expression += str(value)
+    display_label.config(text=current_expression)
+
+def clear_screen():
+    """Resets the calculator display."""
+    global current_expression
+    current_expression = ""
+    display_label.config(text="0")
+
+def clear_history():
+    """Clears the history log from UI and local storage."""
+    history_box.delete(0, tk.END)
+    if os.path.exists(HISTORY_FILE):
+        open(HISTORY_FILE, "w").close()  # Clears the text file contents
+
+def sin_deg(x):
+    return math.sin(math.radians(x))
+
+def cos_deg(x):
+    return math.cos(math.radians(x))
+
+def tan_deg(x):
+    return math.tan(math.radians(x))
+
+def calculate():
+    """Calculates the result, handles errors, and records timestamped history."""
     global current_expression
     if not current_expression:
         return
-        
+
     try:
-        result = eval(current_expression)
-        display_friendly = current_expression
-        for symbol, math_code in MATH_MAPPING.items():
-            display_friendly = display_friendly.replace(math_code, symbol)
-            
-        display_variable.set(str(result))
-        history_log.insert(0, f" {display_friendly} = {result}")
-        current_expression = str(result)
+        eval_expr = current_expression
+        eval_expr = eval_expr.replace("×", "*")
+        eval_expr = eval_expr.replace("÷", "/")
+        eval_expr = eval_expr.replace("^", "**")
+        eval_expr = eval_expr.replace("π", "math.pi")
+        eval_expr = eval_expr.replace("√(", "math.sqrt(")
+        eval_expr = eval_expr.replace("sin(", "sin_deg(")
+        eval_expr = eval_expr.replace("cos(", "cos_deg(")
+        eval_expr = eval_expr.replace("tan(", "tan_deg(")
+
+        raw_result = eval(eval_expr)
+
+        if isinstance(raw_result, float):
+            result = round(raw_result, 8)
+            if result.is_integer():
+                result = int(result)
+        else:
+            result = raw_result
+
+        timestamp = datetime.now().strftime("%H:%M:%S")
+
+        history_entry = f"[{timestamp}] {current_expression} = {result}"
+        history_box.insert(0, history_entry)
         
+        # --- LOCAL STORAGE FUNCTION CALL ---
+        save_to_local_storage(history_entry)
+
+        display_label.config(text=str(result))
+        current_expression = str(result)
+
     except ZeroDivisionError:
-        display_variable.set("Cannot divide by zero")
+        display_label.config(text="Cannot divide by 0")
         current_expression = ""
     except Exception:
-        display_variable.set("Invalid Expression")
+        display_label.config(text="Error")
         current_expression = ""
 
-def reset_calculator():
-    global current_expression
-    current_expression = ""
-    display_variable.set("0")
+# --- KEYBOARD BINDING HANDLER ---
+def handle_keypress(event):
+    """Maps physical keyboard keys to calculator functions."""
+    char = event.char
+    keysym = event.keysym
 
-def clear_history_log():
-    history_log.delete(0, tk.END)
+    if char in "0123456789.()+-":
+        press_key(char)
+    elif char in "*xX":
+        press_key("×")
+    elif char == "/":
+        press_key("÷")
+    elif char == "^":
+        press_key("^")
+    elif keysym in ("Return", "KP_Enter"):
+        calculate()
+    elif keysym == "BackSpace":
+        global current_expression
+        if current_expression:
+            current_expression = current_expression[:-1]
+            display_label.config(text=current_expression if current_expression else "0")
+    elif keysym in ("Escape", "c", "C"):
+        clear_screen()
 
-def run_temperature_conversion():
-    try:
-        source_value = float(temp_entry.get())
-        from_unit = temp_from_select.get()
-        to_unit = temp_to_select.get()
-        
-        if from_unit == "Celsius":    celsius = source_value
-        elif from_unit == "Fahrenheit": celsius = (source_value - 32) * 5/9
-        elif from_unit == "Kelvin":     celsius = source_value - 273.15
-        
-        if to_unit == "Celsius":     final_result = celsius
-        elif to_unit == "Fahrenheit": final_result = (celsius * 9/5) + 32
-        elif to_unit == "Kelvin":     final_result = celsius + 273.15
-        
-        temp_result.config(text=f"{final_result:.2f} {to_unit}")
-    except ValueError:
-        temp_result.config(text="Please enter a valid number")
+# Bind all key presses to the handler
+app.bind("<Key>", handle_keypress)
 
-def run_currency_conversion():
-    try:
-        amount = float(currency_entry.get())
-        from_currency = currency_from_select.get()
-        to_currency = currency_to_select.get()
-        
-        exchange_rates = {"USD": 1.0, "EUR": 0.92, "GBP": 0.78, "INR": 83.5, "JPY": 155.0}
-        
-        amount_in_usd = amount / exchange_rates[from_currency]
-        final_result = amount_in_usd * exchange_rates[to_currency]
-        
-        currency_result.config(text=f"{final_result:.2f} {to_currency}")
-    except ValueError:
-        currency_result.config(text="Please enter a valid amount")
-
-app = tk.Tk()
-app.title("Smart Workspace: Calculator & Converter")
-app.geometry("700x550")
-app.configure(bg=THEME_BG)
-
-tab_style = ttk.Style()
-tab_style.theme_use('default')
-tab_style.configure('TNotebook', background=THEME_BG, padding=2)
-tab_style.configure('TNotebook.Tab', background="#333344", foreground="white", padding=[15, 6], font=("Arial", 10, "bold"))
-tab_style.map('TNotebook.Tab', background=[('selected', SCREEN_BG)], foreground=[('selected', 'white')])
-
-notebook = ttk.Notebook(app)
-notebook.pack(fill="both", expand=True)
-
-calc_tab = tk.Frame(notebook, bg=THEME_BG)
-notebook.add(calc_tab, text=" Calculator ")
-
-display_variable = tk.StringVar(value="0")
-
-screen = tk.Label(
-    calc_tab, textvariable=display_variable, font=("Arial", 24),
-    anchor="e", bg=SCREEN_BG, fg=THEME_TEXT, padx=15, pady=20
+# --- UI LAYOUT ---
+display_label = tk.Label(
+    app,
+    text="0",
+    font=("Arial", 20),
+    anchor="e",
+    bg="#0f0f11",
+    fg="#f4f4f9",
+    padx=15,
+    pady=15,
 )
-screen.pack(fill="x", padx=15, pady=15)
+display_label.pack(fill="x", padx=10, pady=10)
 
-workspace_frame = tk.Frame(calc_tab, bg=THEME_BG)
-workspace_frame.pack(fill="both", expand=True, padx=15, pady=5)
+main_frame = tk.Frame(app, bg="#1e1e24")
+main_frame.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
-keyboard_container = tk.Frame(workspace_frame, bg=THEME_BG)
-keyboard_container.pack(side="left", fill="both", expand=True)
+history_frame = tk.Frame(main_frame, bg="#252530", padx=5, pady=5)
+history_frame.pack(side="right", fill="both", padx=(10, 0))
 
-history_container = tk.Frame(workspace_frame, bg="#252530", padx=10, pady=10)
-history_container.pack(side="right", fill="both", padx=(15, 0))
+tk.Label(
+    history_frame,
+    text="History Log",
+    bg="#252530",
+    fg="white",
+    font=("Arial", 10, "bold"),
+).pack()
 
-tk.Label(history_container, text="History Log", bg="#252530", fg=THEME_TEXT, font=("Arial", 11, "bold")).pack()
-history_log = tk.Listbox(history_container, width=25, bg=SCREEN_BG, fg="lightgreen", bd=0, font=("Arial", 10))
-history_log.pack(fill="both", expand=True, pady=8)
+history_box = tk.Listbox(
+    history_frame,
+    width=26,
+    bg="#0f0f11",
+    fg="lightgreen",
+    bd=0,
+    font=("Arial", 9),
+)
+history_box.pack(fill="both", expand=True, pady=5)
 
-tk.Button(history_container, text="Clear Log", command=clear_history_log, bg="#444455", fg="white", bd=0, pady=4).pack(fill="x")
+tk.Button(
+    history_frame,
+    text="Clear History",
+    command=clear_history,
+    bg="#444455",
+    fg="white",
+    bd=0,
+).pack(fill="x")
 
-for row_idx in range(6): keyboard_container.rowconfigure(row_idx, weight=1)
-for col_idx in range(5): keyboard_container.columnconfigure(col_idx, weight=1)
+button_frame = tk.Frame(main_frame, bg="#1e1e24")
+button_frame.pack(side="left", fill="both", expand=True)
 
-button_layout = [
-    ("sin", 0, 0), ("cos", 0, 1), ("tan", 0, 2), ("π", 0, 3),   ("e", 0, 4),
-    ("√", 1, 0),   ("x²", 1, 1),  ("^", 1, 2),   ("log", 1, 3), ("C", 1, 4),
-    ("7", 2, 0),   ("8", 2, 1),   ("9", 2, 2),   ("(", 2, 3),   (")", 2, 4),
-    ("4", 3, 0),   ("5", 3, 1),   ("6", 3, 2),   ("×", 3, 3),   ("÷", 3, 4),
-    ("1", 4, 0),   ("2", 4, 1),   ("3", 4, 2),   ("+", 4, 3),   ("-", 4, 4),
-    ("0", 5, 0),   (".", 5, 1),   ("=", 5, 2)
-]
+for r in range(5):
+    button_frame.rowconfigure(r, weight=1)
+for c in range(5):
+    button_frame.columnconfigure(c, weight=1)
 
-for label, row, col in button_layout:
-    if label == "C":
-        action = reset_calculator
-        bg_color, fg_color = "#e63946", "white"
-    elif label == "=":
-        action = evaluate_expression
-        bg_color, fg_color = ACCENT_COLOR, "white"
-    else:
-        action = lambda label_text=label: append_to_expression(label_text)
-        bg_color, fg_color = BUTTON_BG, THEME_TEXT
+def add_button(text, row, col, command, bg_color="#2a2a35", fg_color="#f4f4f9"):
+    btn = tk.Button(
+        button_frame,
+        text=text,
+        font=("Arial", 11),
+        bg=bg_color,
+        fg=fg_color,
+        bd=0,
+        command=command,
+    )
+    btn.grid(row=row, column=col, sticky="nsew", padx=2, pady=2)
 
-    btn = tk.Button(keyboard_container, text=label, font=("Arial", 12, "bold" if label.isalpha() or label == "=" else "normal"), 
-                    command=action, bg=bg_color, fg=fg_color, bd=0, activebackground=THEME_TEXT)
-    
-    if label == "=":
-        btn.grid(row=row, column=col, columnspan=3, sticky="nsew", padx=3, pady=3)
-    else:
-        btn.grid(row=row, column=col, sticky="nsew", padx=3, pady=3)
+add_button("sin", 0, 0, lambda: press_key("sin("))
+add_button("cos", 0, 1, lambda: press_key("cos("))
+add_button("tan", 0, 2, lambda: press_key("tan("))
+add_button("√", 0, 3, lambda: press_key("√("))
+add_button("C", 0, 4, clear_screen, bg_color="#e63946")
 
-converter_tab = tk.Frame(notebook, bg=THEME_BG, padx=25, pady=25)
-notebook.add(converter_tab, text=" Converters ")
+add_button("7", 1, 0, lambda: press_key("7"))
+add_button("8", 1, 1, lambda: press_key("8"))
+add_button("9", 1, 2, lambda: press_key("9"))
+add_button("(", 1, 3, lambda: press_key("("))
+add_button(")", 1, 4, lambda: press_key(")"))
 
-temp_card = tk.LabelFrame(converter_tab, text=" Temperature Converter ", bg=THEME_BG, fg=THEME_TEXT, font=("Arial", 12, "bold"), padx=15, pady=15)
-temp_card.pack(fill="x", pady=(0, 25))
+add_button("4", 2, 0, lambda: press_key("4"))
+add_button("5", 2, 1, lambda: press_key("5"))
+add_button("6", 2, 2, lambda: press_key("6"))
+add_button("×", 2, 3, lambda: press_key("×"))
+add_button("÷", 2, 4, lambda: press_key("÷"))
 
-temp_entry = tk.Entry(temp_card, font=("Arial", 12), width=10, bg=SCREEN_BG, fg=THEME_TEXT, insertbackground="white")
-temp_entry.grid(row=0, column=0, padx=5, pady=5)
+add_button("1", 3, 0, lambda: press_key("1"))
+add_button("2", 3, 1, lambda: press_key("2"))
+add_button("3", 3, 2, lambda: press_key("3"))
+add_button("+", 3, 3, lambda: press_key("+"))
+add_button("-", 3, 4, lambda: press_key("-"))
 
-temp_from_select = ttk.Combobox(temp_card, values=["Celsius", "Fahrenheit", "Kelvin"], width=12, state="readonly")
-temp_from_select.set("Celsius")
-temp_from_select.grid(row=0, column=1, padx=5, pady=5)
+add_button("0", 4, 0, lambda: press_key("0"))
+add_button(".", 4, 1, lambda: press_key("."))
+add_button("^", 4, 2, lambda: press_key("^"))
+add_button("π", 4, 3, lambda: press_key("π"))
+add_button("=", 4, 4, calculate, bg_color="#ff9f1c")
 
-tk.Label(temp_card, text="➜", bg=THEME_BG, fg=THEME_TEXT, font=("Arial", 12)).grid(row=0, column=2, padx=5, pady=5)
-
-temp_to_select = ttk.Combobox(temp_card, values=["Celsius", "Fahrenheit", "Kelvin"], width=12, state="readonly")
-temp_to_select.set("Fahrenheit")
-temp_to_select.grid(row=0, column=3, padx=5, pady=5)
-
-tk.Button(temp_card, text="Convert", command=run_temperature_conversion, bg=BUTTON_BG, fg=THEME_TEXT, bd=0, padx=10).grid(row=0, column=4, padx=10, pady=5)
-temp_result = tk.Label(temp_card, text="--", bg=THEME_BG, fg="lightgreen", font=("Arial", 12, "bold"))
-temp_result.grid(row=0, column=5, padx=10, pady=5)
-
-currency_card = tk.LabelFrame(converter_tab, text=" Currency Converter ", bg=THEME_BG, fg=THEME_TEXT, font=("Arial", 12, "bold"), padx=15, pady=15)
-currency_card.pack(fill="x")
-
-currency_entry = tk.Entry(currency_card, font=("Arial", 12), width=10, bg=SCREEN_BG, fg=THEME_TEXT, insertbackground="white")
-currency_entry.grid(row=0, column=0, padx=5, pady=5)
-
-currency_from_select = ttk.Combobox(currency_card, values=["USD", "EUR", "GBP", "INR", "JPY"], width=12, state="readonly")
-currency_from_select.set("USD")
-currency_from_select.grid(row=0, column=1, padx=5, pady=5)
-
-tk.Label(currency_card, text="➜", bg=THEME_BG, fg=THEME_TEXT, font=("Arial", 12)).grid(row=0, column=2, padx=5, pady=5)
-
-currency_to_select = ttk.Combobox(currency_card, values=["USD", "EUR", "GBP", "INR", "JPY"], width=12, state="readonly")
-currency_to_select.set("EUR")
-currency_to_select.grid(row=0, column=3, padx=5, pady=5)
-
-tk.Button(currency_card, text="Convert", command=run_currency_conversion, bg=BUTTON_BG, fg=THEME_TEXT, bd=0, padx=10).grid(row=0, column=4, padx=10, pady=5)
-currency_result = tk.Label(currency_card, text="--", bg=THEME_BG, fg="lightgreen", font=("Arial", 12, "bold"))
-currency_result.grid(row=0, column=5, padx=10, pady=5)
+# Load existing history on startup
+load_history()
 
 app.mainloop()
